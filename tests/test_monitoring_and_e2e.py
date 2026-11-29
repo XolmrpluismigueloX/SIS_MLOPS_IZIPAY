@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from izipay_mlops.api.main import create_app
 from izipay_mlops.monitoring.data_drift import compute_psi
-from izipay_mlops.monitoring.webhook_notifier import build_n8n_wf1b_payload
+from izipay_mlops.monitoring.webhook_notifier import build_n8n_wf1b_payload, build_soc_alert_payload
 from izipay_mlops.pipelines.training_pipeline import run_training_pipeline
 from izipay_mlops.settings import SettingsBundle
 
@@ -47,6 +47,31 @@ def test_n8n_wf1b_payload_contract() -> None:
     assert set(payload.keys()) == expected_keys
     assert payload["dag_id"] == "izipay_mlops_xgboost"
     assert payload["alerta_critica"] is True
+
+
+def test_soc_alert_payload_contains_telegram_message() -> None:
+    pred = {
+        "transaction_id": 990001,
+        "fraud_probability": 0.880335,
+        "decision_band": "RECHAZO_PREVENTIVO_SOC",
+        "requires_2fa_otp": False,
+        "model_version": "v20261129_055145",
+        "top_shap_reasons": [
+            {
+                "feature": "C1",
+                "feature_value": 6,
+                "shap_value": 1.59161,
+                "direction": "increases_fraud_risk",
+            }
+        ],
+    }
+    tx = {"TransactionAmt": 450.0, "ProductCD": "C", "card4": "visa", "card6": "credit"}
+    alert = build_soc_alert_payload(prediction=pred, transaction_record=tx)
+    assert alert["event_type"] == "SOC_FRAUD_ALERT"
+    assert alert["fraud_probability_pct"] == 88.03
+    assert "ALERTA FRAUDE SOC" in alert["telegram_message"]
+    assert "990001" in alert["telegram_message"]
+    assert "C1" in alert["telegram_message"]
 
 
 def test_end_to_end_pipeline_and_fastapi(

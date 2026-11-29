@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, status
 
 from izipay_mlops.api.schemas import (
     BatchPredictRequest,
@@ -19,6 +19,7 @@ from izipay_mlops.api.schemas import (
 from izipay_mlops.data.minio_client import MinioStorage
 from izipay_mlops.inference.predictor import FraudPredictor
 from izipay_mlops.logging_config import get_logger, setup_logging
+from izipay_mlops.monitoring.webhook_notifier import build_soc_alert_payload, send_soc_alert_safe
 from izipay_mlops.persistence.joblib_manager import ModelArtifactBundle, load_model_bundle
 from izipay_mlops.persistence.minio_model_store import MinioModelStore
 from izipay_mlops.persistence.model_registry import ModelRegistry
@@ -147,7 +148,10 @@ def create_app(settings: SettingsBundle | None = None) -> FastAPI:
         )
 
     @fastapi_app.post("/predict", response_model=PredictResponse, dependencies=[Depends(verify_api_key)])
-    def predict(payload: TransactionInput | BatchPredictRequest) -> PredictResponse:
+    def predict(
+        payload: TransactionInput | BatchPredictRequest,
+        background_tasks: BackgroundTasks,
+    ) -> PredictResponse:
         if state.predictor is None:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -165,6 +169,21 @@ def create_app(settings: SettingsBundle | None = None) -> FastAPI:
         logger.info("Solicitud /predict recibida para %d transacción(es)", len(records))
         df = pd.DataFrame(records)
         results: list[dict[str, Any]] = state.predictor.predict_dataframe(df, include_shap=include_shap)
+
+        # Enviar alerta en segundo plano a n8n -> Telegram si corresponde la banda operativa
+        soc_webhook = cfg.env.n8n_soc_alert_webhook_url.strip()
+        if soc_webhook:
+            alert_bands = {b.strip() for b in cfg.env.soc_alert_bands.split(",") if b.strip()}
+            for rec, pred in zip(records, results, strict=False):
+                if pred.get("decision_band") in alert_bands:
+                    alert_payload = build_soc_alert_payload(prediction=pred, transaction_record=rec)
+                    background_tasks.add_task(
+                        send_soc_alert_safe,
+                        soc_webhook,
+                        alert_payload,
+                        cfg.env.n8n_webhook_timeout_seconds,
+                    )
+
         return PredictResponse(count=len(results), predictions=results)
 
     @fastapi_app.post("/model/reload", response_model=ReloadResponse, dependencies=[Depends(verify_api_key)])

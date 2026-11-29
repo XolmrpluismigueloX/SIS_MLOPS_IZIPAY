@@ -168,6 +168,14 @@ class EnvSettings(BaseSettings):
         default="http://n8n:5678/webhook/airflow-izipay",
         alias="N8N_WEBHOOK_URL",
     )
+    n8n_soc_alert_webhook_url: str = Field(
+        default="",
+        alias="N8N_SOC_ALERT_WEBHOOK_URL",
+    )
+    soc_alert_bands: str = Field(
+        default="RECHAZO_PREVENTIVO_SOC",
+        alias="SOC_ALERT_BANDS",
+    )
     n8n_webhook_timeout_seconds: int = Field(default=15, alias="N8N_WEBHOOK_TIMEOUT_SECONDS")
 
     api_host: str = Field(default="0.0.0.0", alias="API_HOST")
