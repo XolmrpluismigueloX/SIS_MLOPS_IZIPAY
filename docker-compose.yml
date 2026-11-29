@@ -43,6 +43,30 @@ services:
     networks:
       - izipay_net
 
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: izipay-mlops:1.0.0
+    container_name: izipay-mlops-dashboard
+    restart: always
+    command: ["dashboard", "--host", "0.0.0.0", "--port", "8501"]
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      IZIPAY_ROOT_DIR: /app
+      DASHBOARD_API_URL: http://izipay-mlops-api:8010
+    volumes:
+      - ./models:/app/models:ro
+      - ./reports:/app/reports:ro
+    depends_on:
+      - api
+    networks:
+      - izipay_net
+
 networks:
   izipay_net:
     external: true

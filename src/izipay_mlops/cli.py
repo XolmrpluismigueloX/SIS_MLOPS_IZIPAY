@@ -262,3 +262,32 @@ def serve(
     bind_port = port or settings.env.api_port
     console.print(f"[cyan]Iniciando FastAPI izipay-mlops en http://{bind_host}:{bind_port}[/cyan]")
     uvicorn.run("izipay_mlops.api.main:app", host=bind_host, port=bind_port, reload=reload)
+
+
+@app.command()
+def dashboard(
+    host: str = typer.Option("0.0.0.0", help="Host de escucha para Streamlit."),
+    port: int = typer.Option(8501, help="Puerto del dashboard Streamlit."),
+) -> None:
+    """Levanta el dashboard interactivo SOC & MLOps con Streamlit."""
+    import subprocess
+    import sys
+
+    app_file = Path(__file__).resolve().parent / "dashboard" / "app.py"
+    console.print(f"[cyan]Iniciando Dashboard Streamlit en http://{host}:{port}[/cyan]")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            str(app_file),
+            "--server.address",
+            host,
+            "--server.port",
+            str(port),
+            "--server.headless",
+            "true",
+        ],
+        check=True,
+    )
