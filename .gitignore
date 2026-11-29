@@ -1,0 +1,39 @@
+# Entornos virtuales y Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secretos
+.env
+
+# Artefactos generados en ejecucion (mantener estructura con .gitkeep)
+datasets/raw/*.parquet
+datasets/interim/*.parquet
+datasets/processed/*.parquet
+datasets/processed/*.joblib
+models/*/
+models/latest_version.txt
+!models/registry/
+models/registry/*.json
+experiments/optuna/*
+reports/validation/*
+reports/eda/*
+reports/evaluation/*
+reports/predictions/*
+reports/monitoring/*
+logs/*.log*
+
+# IDEs y SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

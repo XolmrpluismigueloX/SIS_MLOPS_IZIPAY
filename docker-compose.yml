@@ -1,0 +1,58 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: izipay-mlops:1.0.0
+    container_name: izipay-mlops-api
+    restart: always
+    command: ["serve"]
+    ports:
+      - "${API_PORT:-8010}:8010"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_SOURCE: ${DATA_SOURCE:-minio}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_BUCKET: ${MINIO_BUCKET:-programacion-ciencia-datos-g3}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/airflow-izipay}
+      API_HOST: 0.0.0.0
+      API_PORT: 8010
+      MODEL_LOAD_FROM_MINIO: ${MODEL_LOAD_FROM_MINIO:-false}
+    volumes:
+      - ./datasets:/app/datasets
+      - ./models:/app/models
+      - ./reports:/app/reports
+      - ./experiments:/app/experiments
+      - ./logs:/app/logs
+    networks:
+      - izipay_net
+
+  trainer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: izipay-mlops:1.0.0
+    container_name: izipay-mlops-trainer
+    profiles: ["jobs"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_SOURCE: ${DATA_SOURCE:-minio}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_BUCKET: ${MINIO_BUCKET:-programacion-ciencia-datos-g3}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/airflow-izipay}
+    volumes:
+      - ./datasets:/app/datasets
+      - ./models:/app/models
+      - ./reports:/app/reports
+      - ./experiments:/app/experiments
+      - ./logs:/app/logs
+    networks:
+      - izipay_net
+
+networks:
+  izipay_net:
+    external: true

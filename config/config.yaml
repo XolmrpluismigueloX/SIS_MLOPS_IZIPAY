@@ -1,0 +1,130 @@
+project:
+  name: "izipay-mlops"
+  version: "1.0.0"
+  random_state: 42
+  dag_id: "izipay_mlops_xgboost"
+
+data:
+  source: "local"  # "minio" | "local"
+  local_path: "datasets/raw/transactions_silver.parquet"
+  raw_output_path: "datasets/raw/transactions_silver.parquet"
+  interim_output_path: "datasets/interim/transactions_clean.parquet"
+  processed_dir: "datasets/processed"
+  minio:
+    bucket: "programacion-ciencia-datos-g3"
+    silver_key: "silver/transactions_silver.parquet"
+    models_prefix: "models/champion"
+    audit_prefix: "gold/audit_logs"
+
+schema:
+  id_column: "TransactionID"
+  time_column: "TransactionDT"
+  target_column: "isFraud"
+  amount_column: "TransactionAmt"
+  log_amount_column: "log_TransactionAmt"
+  required_columns:
+    - "TransactionID"
+    - "TransactionDT"
+    - "isFraud"
+    - "TransactionAmt"
+  categorical_columns:
+    - "ProductCD"
+    - "card4"
+    - "card6"
+  numeric_columns:
+    - "TransactionAmt"
+    - "log_TransactionAmt"
+    - "amt_scaled"
+    - "hora_sin"
+    - "hora_cos"
+    - "card1"
+    - "card2"
+    - "addr1"
+    - "C1"
+    - "C2"
+    - "C4"
+    - "C5"
+    - "C6"
+    - "C7"
+    - "C8"
+    - "C9"
+    - "C10"
+    - "C11"
+    - "C12"
+    - "C13"
+    - "C14"
+    - "D1"
+    - "D2"
+    - "D3"
+    - "D4"
+    - "D10"
+    - "D15"
+  excluded_columns:
+    - "TransactionID"
+    - "isFraud"
+    - "TransactionDT"
+
+validation:
+  expected_fraud_rate_min: 0.005
+  expected_fraud_rate_max: 0.15
+  max_missing_ratio_warning: 0.50
+  report_dir: "reports/validation"
+
+eda:
+  report_dir: "reports/eda"
+  max_sample_plot: 50000
+
+features:
+  high_ticket_threshold: 200.0
+  enable_card1_ratio: true
+  enable_amount_hour_interaction: true
+  enable_c_sum_features: true
+
+training:
+  algorithm: "xgboost_classifier"
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  early_stopping_rounds: 50
+  n_jobs: -1
+  shap_max_samples: 1000
+  evaluation_dir: "reports/evaluation"
+  optuna_dir: "experiments/optuna"
+
+business_rules:
+  fast_track_threshold: 0.35
+  soc_reject_threshold: 0.72
+  high_ticket_2fa_amount: 200.0
+  top_shap_reasons: 5
+
+governance:
+  min_auc_roc: 0.85
+  registry_path: "models/registry/registry.json"
+  models_dir: "models"
+  upload_champion_to_minio: false
+
+monitoring:
+  psi_threshold: 0.25
+  ks_pvalue_threshold: 0.01
+  min_auc_roc: 0.85
+  max_fraud_rate: 0.05
+  psi_bins: 10
+  key_features:
+    - "log_TransactionAmt"
+    - "TransactionAmt"
+    - "hora_sin"
+    - "hora_cos"
+    - "C1"
+    - "D1"
+  report_dir: "reports/monitoring"
+  upload_audit_to_minio: false
+
+inference:
+  predictions_dir: "reports/predictions"
+
+logging:
+  level: "INFO"
+  log_dir: "logs"
+  log_file: "izipay_mlops.log"
+  max_bytes: 10485760
+  backup_count: 5

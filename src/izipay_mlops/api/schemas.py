@@ -1,0 +1,94 @@
+"""Esquemas Pydantic de entrada/salida para la API FastAPI de scoring Izipay."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class TransactionInput(BaseModel):
+    """Transacción individual para scoring (acepta campos Silver adicionales sin PAN/PII)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    TransactionID: int | None = Field(default=None, description="ID único de la transacción")
+    TransactionDT: float | None = Field(default=None, description="Timestamp relativo en segundos")
+    TransactionAmt: float = Field(..., ge=0.0, description="Monto de la transacción en USD")
+    log_TransactionAmt: float | None = None
+    amt_scaled: float | None = None
+    hora_sin: float | None = Field(default=0.0, ge=-1.0, le=1.0)
+    hora_cos: float | None = Field(default=1.0, ge=-1.0, le=1.0)
+    ProductCD: str | None = Field(default="W")
+    card1: float | None = None
+    card2: float | None = None
+    card4: str | None = Field(default="visa")
+    card6: str | None = Field(default="debit")
+    addr1: float | None = None
+    C1: float | None = 1.0
+    C2: float | None = 1.0
+    C4: float | None = 0.0
+    C5: float | None = 0.0
+    C6: float | None = 1.0
+    C7: float | None = 0.0
+    C8: float | None = 0.0
+    C9: float | None = 1.0
+    C10: float | None = 0.0
+    C11: float | None = 1.0
+    C12: float | None = 0.0
+    C13: float | None = 1.0
+    C14: float | None = 1.0
+    D1: float | None = 0.0
+    D2: float | None = None
+    D3: float | None = 0.0
+    D4: float | None = 0.0
+    D10: float | None = 0.0
+    D15: float | None = 0.0
+
+
+class ShapReason(BaseModel):
+    feature: str
+    feature_value: float
+    shap_value: float
+    direction: str
+
+
+class PredictionOutput(BaseModel):
+    transaction_id: int | None
+    fraud_probability: float = Field(..., ge=0.0, le=1.0)
+    decision_band: str
+    requires_2fa_otp: bool
+    high_ticket_2fa_rule: bool
+    model_version: str
+    top_shap_reasons: list[ShapReason] = Field(default_factory=list)
+
+
+class BatchPredictRequest(BaseModel):
+    transactions: list[TransactionInput] = Field(..., min_length=1, max_length=500)
+    include_shap: bool = True
+
+
+class PredictResponse(BaseModel):
+    count: int
+    predictions: list[PredictionOutput]
+
+
+class HealthResponse(BaseModel):
+    status: str
+    model_loaded: bool
+    model_version: str | None = None
+
+
+class ModelInfoResponse(BaseModel):
+    version: str
+    algorithm: str
+    trained_at_utc: str
+    feature_count: int
+    thresholds: dict[str, float]
+    metrics: dict[str, Any]
+
+
+class ReloadResponse(BaseModel):
+    status: str
+    model_version: str
+    source: str
