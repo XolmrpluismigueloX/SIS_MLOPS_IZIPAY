@@ -81,6 +81,77 @@ def _evaluate_operational_bands(
     return summary
 
 
+def _evaluate_subgroup_fairness(
+    y_true: np.ndarray,
+    probs: np.ndarray,
+    raw_test_df: pd.DataFrame | None,
+    threshold: float = 0.50,
+    min_group_size: int = 30,
+) -> dict[str, Any]:
+    """Evalúa desempeño y posible sesgo/disparidad (Recall y FPR) por subgrupos operativos."""
+    if raw_test_df is None or len(raw_test_df) != len(y_true):
+        return {}
+
+    preds = (probs >= threshold).astype(int)
+    df_eval = raw_test_df.reset_index(drop=True).copy()
+
+    # Crear tramo de monto alineado a regla de negocio > $200
+    if "TransactionAmt" in df_eval.columns:
+        amt = pd.to_numeric(df_eval["TransactionAmt"], errors="coerce").fillna(0.0)
+        df_eval["amount_bucket"] = pd.cut(
+            amt,
+            bins=[-0.01, 50.0, 200.0, float("inf")],
+            labels=["<= $50", "$50 - $200", "> $200"],
+        ).astype(str)
+
+    dimensions = [col for col in ("ProductCD", "card4", "card6", "amount_bucket") if col in df_eval.columns]
+    report: dict[str, Any] = {}
+
+    for dim in dimensions:
+        groups: dict[str, Any] = {}
+        fprs: list[float] = []
+        recalls: list[float] = []
+
+        series = df_eval[dim].astype("string").fillna("__MISSING__")
+        for group_val in sorted(series.unique().tolist()):
+            mask = (series == group_val).to_numpy()
+            n_grp = int(np.sum(mask))
+            if n_grp < min_group_size:
+                continue
+            y_g = y_true[mask]
+            p_g = probs[mask]
+            pred_g = preds[mask]
+
+            tn, fp, fn, tp = confusion_matrix(y_g, pred_g, labels=[0, 1]).ravel()
+            fpr = float(fp / (fp + tn)) if (fp + tn) > 0 else 0.0
+            recall = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
+            auc_val = float(roc_auc_score(y_g, p_g)) if len(np.unique(y_g)) >= 2 else None
+
+            groups[str(group_val)] = {
+                "count": n_grp,
+                "fraud_count": int(np.sum(y_g == 1)),
+                "fraud_rate": round(float(np.mean(y_g)), 6),
+                "auc_roc": round(auc_val, 6) if auc_val is not None else None,
+                "recall": round(recall, 6),
+                "fpr_inclusion_error": round(fpr, 6),
+                "alert_rate": round(float(np.mean(pred_g)), 6),
+            }
+            fprs.append(fpr)
+            if (tp + fn) > 0:
+                recalls.append(recall)
+
+        max_fpr_gap = round(float(max(fprs) - min(fprs)), 6) if len(fprs) >= 2 else 0.0
+        max_recall_gap = round(float(max(recalls) - min(recalls)), 6) if len(recalls) >= 2 else 0.0
+        report[dim] = {
+            "groups": groups,
+            "max_fpr_gap": max_fpr_gap,
+            "max_recall_gap": max_recall_gap,
+            "fairness_fpr_alert": bool(max_fpr_gap > 0.15),
+        }
+
+    return report
+
+
 def evaluate_model(
     strategy: ModelStrategy,
     X_train: pd.DataFrame,
@@ -90,6 +161,7 @@ def evaluate_model(
     settings: SettingsBundle,
     version: str = "latest",
     generate_shap: bool = True,
+    raw_test_df: pd.DataFrame | None = None,
 ) -> tuple[dict[str, Any], Path]:
     """Evalúa XGBoost vs. baselines, analiza bandas Izipay y genera gráficos PNG + SHAP."""
     eval_dir = settings.resolve_path(settings.config.training.evaluation_dir)
@@ -107,6 +179,12 @@ def evaluate_model(
         probs,
         fast_track_th=rules.fast_track_threshold,
         soc_reject_th=rules.soc_reject_threshold,
+    )
+    subgroup_fairness = _evaluate_subgroup_fairness(
+        y_true=y_test_arr,
+        probs=probs,
+        raw_test_df=raw_test_df,
+        threshold=0.50,
     )
 
     # Baselines de referencia: DummyClassifier estratificado y LogisticRegression balanceada
@@ -227,6 +305,7 @@ def evaluate_model(
         "metrics_at_mitigation_threshold": metrics_mitigation,
         "metrics_at_soc_threshold": metrics_soc,
         "operational_bands": band_analysis,
+        "subgroup_fairness": subgroup_fairness,
         "baselines": {
             "dummy_stratified": dummy_metrics,
             "logistic_regression_balanced": logreg_metrics,

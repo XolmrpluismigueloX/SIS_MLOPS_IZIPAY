@@ -101,6 +101,10 @@ def test_end_to_end_pipeline_and_fastapi(
 
     eval_report = ctx.get("evaluation_report")
     assert eval_report["metrics"]["auc_roc"] >= 0.85
+    assert "subgroup_fairness" in eval_report
+    assert {"ProductCD", "card4", "card6", "amount_bucket"}.issubset(
+        eval_report["subgroup_fairness"].keys()
+    )
     assert ctx.get("registry_entry")["status"] == "champion"
 
     mon_payload = ctx.get("monitoring_report")["n8n_payload"]

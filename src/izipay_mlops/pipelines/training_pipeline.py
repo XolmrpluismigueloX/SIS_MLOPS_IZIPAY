@@ -294,6 +294,10 @@ def run_evaluate_step(ctx: PipelineContext, generate_shap: bool = True) -> Pipel
         strategy = ModelFactory.create(bundle.algorithm)
         strategy._model = bundle.estimator  # type: ignore[attr-defined]
 
+    proc_dir = ctx.settings.resolve_path(ctx.settings.config.data.processed_dir)
+    holdout_path = proc_dir / "holdout_test.parquet"
+    raw_test_df = pd.read_parquet(holdout_path) if holdout_path.exists() else None
+
     report, report_path = evaluate_model(
         strategy=strategy,
         X_train=splits["X_train"],
@@ -303,6 +307,7 @@ def run_evaluate_step(ctx: PipelineContext, generate_shap: bool = True) -> Pipel
         settings=ctx.settings,
         version=version,
         generate_shap=generate_shap,
+        raw_test_df=raw_test_df,
     )
 
     # Actualizar métricas dentro del bundle Joblib y metadata.json de esta versión

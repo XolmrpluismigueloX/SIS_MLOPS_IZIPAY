@@ -296,6 +296,55 @@ with tab_bands:
     if pr_img.exists():
         p2.image(str(pr_img), caption="Curva Precision-Recall (métrica clave en desbalanceo)", use_container_width=True)
 
+    st.divider()
+    st.subheader("⚖️ Auditoría de Sesgo y Equidad por Subgrupos (D.S. N° 115-2025-PCM)")
+    fairness = eval_report.get("subgroup_fairness", {})
+    if fairness:
+        dim_choice = st.selectbox(
+            "Seleccionar dimensión operativa para auditar disparidad (Recall vs. Error de Inclusión FPR):",
+            options=list(fairness.keys()),
+            key="fairness_dim_select",
+        )
+        dim_data = fairness[dim_choice]
+        f_k1, f_k2, f_k3 = st.columns(3)
+        f_k1.metric("Brecha Máxima FPR", f"{dim_data.get('max_fpr_gap', 0.0):.2%}")
+        f_k2.metric("Brecha Máxima Recall", f"{dim_data.get('max_recall_gap', 0.0):.2%}")
+        f_k3.metric(
+            "Estado Equidad (FPR Gap <= 15%)",
+            "ALERTA" if dim_data.get("fairness_fpr_alert") else "CONFORME",
+        )
+
+        g_rows = [
+            {
+                "Subgrupo": grp,
+                "Transacciones": info.get("count", 0),
+                "Tasa Fraude (%)": round(info.get("fraud_rate", 0.0) * 100, 2),
+                "AUC-ROC": info.get("auc_roc"),
+                "Recall (%)": round(info.get("recall", 0.0) * 100, 2),
+                "FPR Inclusión (%)": round(info.get("fpr_inclusion_error", 0.0) * 100, 2),
+            }
+            for grp, info in dim_data.get("groups", {}).items()
+        ]
+        if g_rows:
+            g_df = pd.DataFrame(g_rows)
+            fig_fair = px.bar(
+                g_df,
+                x="Subgrupo",
+                y=["Recall (%)", "FPR Inclusión (%)"],
+                barmode="group",
+                text_auto=".1f",
+                color_discrete_sequence=["#2a9d8f", "#e76f51"],
+                title=f"Auditoría de Desempeño y Sesgo por `{dim_choice}` (@0.50)",
+            )
+            fig_fair.update_layout(height=360)
+            st.plotly_chart(fig_fair, use_container_width=True)
+            st.dataframe(g_df, use_container_width=True, hide_index=True)
+    else:
+        st.info(
+            "Ejecute `docker compose run --rm trainer evaluate --no-shap` en el VPS para poblar "
+            "las métricas de equidad por subgrupos (`ProductCD`, `card4`, `card6`, `amount_bucket`)."
+        )
+
 # ==============================================================================
 # TAB 3: Explicabilidad SHAP & Importancia de Variables
 # ==============================================================================
