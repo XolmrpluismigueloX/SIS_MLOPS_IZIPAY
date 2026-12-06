@@ -1,0 +1,72 @@
+name: CI/CD — izipay-mlops
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      run_training:
+        description: "Ejecutar reentrenamiento completo (pipeline --eda --upload-minio --notify-n8n)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+jobs:
+  ci:
+    name: Lint (ruff) + Pruebas (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Instalar dependencias del proyecto
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Validar estilo y calidad con ruff
+        run: ruff check src tests main.py
+
+      - name: Ejecutar pruebas unitarias y E2E con pytest
+        run: pytest
+
+  deploy:
+    name: Despliegue automático en VPS (izipay_net)
+    needs: ci
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Desplegar por SSH en VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ vars.VPS_SSH_PORT || 22 }}
+          script_stop: true
+          script: |
+            set -e
+            APP_DIR="${{ vars.VPS_APP_DIR }}"
+            API_PORT="${{ vars.API_PORT }}"
+            cd "$APP_DIR"
+            git pull origin main
+            docker compose build api dashboard
+            if [ "${{ github.event.inputs.run_training }}" = "true" ]; then
+              docker compose run --rm trainer pipeline --eda --upload-minio --notify-n8n
+            fi
+            docker compose up -d api dashboard
+            sleep 4
+            curl -fsS "http://localhost:${API_PORT}/health"
+            echo ""
+            echo "Despliegue izipay-mlops completado correctamente."
