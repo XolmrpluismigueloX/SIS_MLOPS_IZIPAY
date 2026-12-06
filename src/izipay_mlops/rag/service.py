@@ -106,6 +106,8 @@ class LangChainRagService:
             model=self.env.gemini_model,
             google_api_key=api_key,
             temperature=0.1,
+            timeout=30,
+            max_retries=1,
         )
         return self._llm, "gemini", self.env.gemini_model
 
