@@ -115,3 +115,32 @@ class FeedbackResponse(BaseModel):
     human_label: str
     stored_locally: bool
     forwarded_to_n8n: bool
+
+
+class RagQueryRequest(BaseModel):
+    """Consulta en lenguaje natural contra la base vectorial Qdrant mediante LangChain."""
+
+    question: str = Field(..., min_length=3, max_length=1500, description="Pregunta para el Copiloto RAG")
+    top_k: int = Field(default=4, ge=1, le=12, description="Número de fragmentos semánticos a recuperar")
+    filter_archivo: str | None = Field(
+        default=None,
+        description="Filtro opcional por metadata.archivo (ej. reporte_diario_airflow.txt)",
+    )
+
+
+class RagSourceItem(BaseModel):
+    archivo: str
+    score: float
+    snippet: str
+
+
+class RagQueryResponse(BaseModel):
+    question: str
+    answer: str
+    llm_provider: str
+    llm_model: str
+    embedding_model: str
+    collection: str
+    latency_ms: float
+    sources: list[RagSourceItem] = Field(default_factory=list)
+    ai_transparency_notice: str

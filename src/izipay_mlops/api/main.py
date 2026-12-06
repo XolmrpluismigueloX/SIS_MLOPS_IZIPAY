@@ -17,6 +17,8 @@ from izipay_mlops.api.schemas import (
     HealthResponse,
     ModelInfoResponse,
     PredictResponse,
+    RagQueryRequest,
+    RagQueryResponse,
     ReloadResponse,
     TransactionInput,
 )
@@ -27,6 +29,7 @@ from izipay_mlops.monitoring.webhook_notifier import build_soc_alert_payload, se
 from izipay_mlops.persistence.joblib_manager import ModelArtifactBundle, load_model_bundle
 from izipay_mlops.persistence.minio_model_store import MinioModelStore
 from izipay_mlops.persistence.model_registry import ModelRegistry
+from izipay_mlops.rag.service import LangChainRagService, RagServiceError
 from izipay_mlops.settings import SettingsBundle, load_settings
 
 logger = get_logger("api.main")
@@ -117,6 +120,7 @@ def create_app(settings: SettingsBundle | None = None) -> FastAPI:
         description="Servicio de scoring de fraude en tiempo real (XGBoost + SHAP + bandas Izipay).",
     )
     fastapi_app.state.model_state = state
+    fastapi_app.state.rag_service = LangChainRagService(env=cfg.env)
 
     def verify_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
         expected = cfg.env.api_key.strip()
@@ -265,6 +269,22 @@ def create_app(settings: SettingsBundle | None = None) -> FastAPI:
         items = [json.loads(line) for line in lines[-max(1, min(limit, 200)) :] if line.strip()]
         items.reverse()
         return {"count": len(items), "items": items}
+
+    @fastapi_app.post("/rag/query", response_model=RagQueryResponse, dependencies=[Depends(verify_api_key)])
+    def rag_query(payload: RagQueryRequest) -> RagQueryResponse:
+        """Consulta semántica RAG mediante LangChain + Qdrant + Ollama Embeddings + Gemini/Ollama LLM."""
+        try:
+            result = fastapi_app.state.rag_service.query(
+                question=payload.question,
+                top_k=payload.top_k,
+                filter_archivo=payload.filter_archivo,
+            )
+            return RagQueryResponse.model_validate(result)
+        except RagServiceError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
 
     return fastapi_app
 
