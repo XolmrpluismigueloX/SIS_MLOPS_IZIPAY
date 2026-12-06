@@ -509,6 +509,8 @@ with tab_soc:
                 resp = client.post(f"{api_url.rstrip('/')}/predict", json=payload, headers=headers)
                 resp.raise_for_status()
             st.session_state["last_soc_prediction"] = resp.json()["predictions"][0]
+            # Limpiar campos de Supervisión Humana SOC en cada nueva evaluación
+            st.session_state["hitl_nonce"] = st.session_state.get("hitl_nonce", 0) + 1
         except Exception as exc:
             st.error(
                 f"No se pudo conectar con `{api_url.rstrip('/')}/predict`: {exc}. "
@@ -575,11 +577,18 @@ with tab_soc:
             "Registre la resolución del analista para auditoría de gobernanza y futura realimentación del modelo."
         )
         fb_c1, fb_c2 = st.columns([1, 2])
-        analyst_name = fb_c1.text_input("Analista SOC", value="Analista SOC", key="hitl_analyst")
+        hitl_nonce = st.session_state.get("hitl_nonce", 0)
+        analyst_name = fb_c1.text_input(
+            "Analista SOC",
+            value="",
+            placeholder="Ej. Luis Reyes",
+            key=f"hitl_analyst_{hitl_nonce}",
+        )
         analyst_comment = fb_c2.text_input(
             "Observación (opcional)",
+            value="",
             placeholder="Ej. Cliente confirmó consumo por llamada / Tarjeta reportada",
-            key="hitl_comment",
+            key=f"hitl_comment_{hitl_nonce}",
         )
 
         btn_c1, btn_c2, _ = st.columns([1.2, 1.3, 2.5])
