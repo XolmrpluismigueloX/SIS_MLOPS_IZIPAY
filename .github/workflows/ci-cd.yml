@@ -66,7 +66,15 @@ jobs:
               docker compose run --rm trainer pipeline --eda --upload-minio --notify-n8n
             fi
             docker compose up -d api dashboard
-            sleep 4
-            curl -fsS "http://localhost:${API_PORT}/health"
-            echo ""
-            echo "Despliegue izipay-mlops completado correctamente."
+            echo "Esperando a que FastAPI cargue el modelo champion..."
+            for i in $(seq 1 15); do
+              if curl -fsS "http://localhost:${API_PORT}/health"; then
+                echo ""
+                echo "Despliegue izipay-mlops completado correctamente."
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Error: la API no respondió en /health tras 30s."
+            docker compose logs --tail=30 api
+            exit 1
