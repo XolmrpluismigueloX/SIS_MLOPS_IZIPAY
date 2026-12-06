@@ -1,0 +1,19 @@
+services:
+  spark-etl:
+    build:
+      context: .
+      dockerfile: spark/Dockerfile.spark
+    image: izipay-mlops-spark:3.5.3
+    container_name: izipay-mlops-spark-etl
+    profiles: ["spark"]
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./reports:/app/reports
+    networks:
+      - izipay_net
+
+networks:
+  izipay_net:
+    external: true

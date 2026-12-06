@@ -1,0 +1,10 @@
+FROM apache/spark:3.5.3-python3
+
+USER root
+
+RUN pip install --no-cache-dir boto3
+
+WORKDIR /app/spark
+COPY spark/medallion_pyspark_job.py /app/spark/medallion_pyspark_job.py
+
+ENTRYPOINT ["/opt/spark/bin/spark-submit", "--master", "local[4]", "--driver-memory", "4g", "/app/spark/medallion_pyspark_job.py"]
