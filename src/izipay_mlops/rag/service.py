@@ -118,18 +118,23 @@ class LangChainRagService:
         filter_archivo: str | None = None,
     ) -> list[dict[str, Any]]:
         client = self._get_qdrant_client()
-        query_filter = None
+        query_filter: Any = None
         if filter_archivo:
-            from qdrant_client.models import FieldCondition, Filter, MatchValue
+            try:
+                from qdrant_client.models import FieldCondition, Filter, MatchValue
 
-            query_filter = Filter(
-                must=[
-                    FieldCondition(
-                        key="metadata.archivo",
-                        match=MatchValue(value=filter_archivo),
-                    )
-                ]
-            )
+                query_filter = Filter(
+                    must=[
+                        FieldCondition(
+                            key="metadata.archivo",
+                            match=MatchValue(value=filter_archivo),
+                        )
+                    ]
+                )
+            except ImportError:
+                query_filter = {
+                    "must": [{"key": "metadata.archivo", "match": {"value": filter_archivo}}]
+                }
 
         # Compatibilidad con qdrant-client >= 1.12 (query_points) y versiones previas (search)
         if hasattr(client, "query_points"):

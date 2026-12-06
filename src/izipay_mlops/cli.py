@@ -11,6 +11,7 @@ from rich.table import Table
 
 from izipay_mlops.data.synthetic import generate_synthetic_silver_dataset
 from izipay_mlops.logging_config import setup_logging
+from izipay_mlops.monitoring.benchmark import run_api_and_rag_benchmark
 from izipay_mlops.pipelines.inference_pipeline import run_batch_inference
 from izipay_mlops.pipelines.steps import PipelineContext
 from izipay_mlops.pipelines.training_pipeline import (
@@ -248,6 +249,43 @@ def pipeline(
     table.add_row("Drift PSI", f"{mon['psi']:.4f}")
     table.add_row("Alerta Crítica", str(mon["alerta_critica"]))
     console.print(table)
+
+
+@app.command()
+def benchmark(
+    api_url: str = typer.Option("http://izipay-mlops-api:8010", "--api-url", help="URL base de izipay-mlops-api."),
+    n_predict: int = typer.Option(30, "--n-predict", help="Número de peticiones a POST /predict."),
+    skip_rag: bool = typer.Option(False, "--skip-rag", help="Omitir las 10 preguntas de evaluación RAG."),
+    api_key: str | None = typer.Option(None, "--api-key", help="X-API-Key opcional (por defecto toma API_KEY de .env)."),
+) -> None:
+    """Ejecuta benchmark de latencia (p50/p95/p99 de /predict) y evaluación de calidad RAG (10 preguntas)."""
+    ctx = _init_context()
+    effective_key = api_key if api_key is not None else ctx.settings.env.api_key
+    out_dir = ctx.settings.resolve_path(ctx.settings.config.training.evaluation_dir)
+    report, json_path, md_path = run_api_and_rag_benchmark(
+        api_url=api_url,
+        output_dir=out_dir,
+        n_predict_requests=n_predict,
+        run_rag=not skip_rag,
+        api_key=effective_key,
+    )
+
+    p = report["predict_benchmark"]
+    r = report["rag_benchmark"]
+    table = Table(title="Resumen Benchmark API & RAG — izipay-mlops")
+    table.add_column("Métrica", style="cyan")
+    table.add_column("Resultado", style="green")
+    table.add_row("/predict Éxito", f"{p['successful_requests']}/{p['total_requests']} ({p['success_rate']:.1%})")
+    table.add_row("/predict Latencia p50 / p95 / p99", f"{p['latency']['p50_ms']} ms / {p['latency']['p95_ms']} ms / {p['latency']['p99_ms']} ms")
+    table.add_row("/predict Throughput", f"{p['throughput_rps']} req/s")
+    if r["enabled"]:
+        table.add_row("/rag/query Éxito", f"{r['successful_questions']}/{r['total_questions']}")
+        table.add_row("/rag/query Retrieval Hit Rate", f"{r['retrieval_hit_rate']:.1%}")
+        table.add_row("/rag/query Similitud Top-1", f"{r['avg_top1_similarity']:.4f}")
+        table.add_row("/rag/query Relevancia Keywords", f"{r['avg_keyword_relevance']:.1%}")
+        table.add_row("/rag/query Latencia p50 / p95", f"{r['latency']['p50_ms']} ms / {r['latency']['p95_ms']} ms")
+    console.print(table)
+    console.print(f"[green]Reportes guardados:[/green] {json_path} y {md_path}")
 
 
 @app.command()
