@@ -160,3 +160,23 @@ def test_end_to_end_pipeline_and_fastapi(
     resp_reload = client.post("/model/reload", headers=headers)
     assert resp_reload.status_code == 200
     assert resp_reload.json()["status"] == "reloaded"
+
+    # Feedback humano SOC (Human-in-the-Loop)
+    fb_payload = {
+        "transaction_id": 999001,
+        "fraud_probability": pred["fraud_probability"],
+        "decision_band": pred["decision_band"],
+        "model_version": pred["model_version"],
+        "human_label": "FRAUDE_CONFIRMADO",
+        "analyst_name": "Analista SOC Test",
+        "comment": "Validado en prueba E2E",
+    }
+    resp_fb = client.post("/feedback", json=fb_payload, headers=headers)
+    assert resp_fb.status_code == 200
+    assert resp_fb.json()["status"] == "recorded"
+    assert resp_fb.json()["stored_locally"] is True
+
+    resp_hist = client.get("/feedback/recent", headers=headers)
+    assert resp_hist.status_code == 200
+    assert resp_hist.json()["count"] == 1
+    assert resp_hist.json()["items"][0]["human_label"] == "FRAUDE_CONFIRMADO"

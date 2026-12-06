@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, st
 
 from izipay_mlops.api.schemas import (
     BatchPredictRequest,
+    FeedbackInput,
+    FeedbackResponse,
     HealthResponse,
     ModelInfoResponse,
     PredictResponse,
@@ -196,6 +200,71 @@ def create_app(settings: SettingsBundle | None = None) -> FastAPI:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"No se pudo recargar el modelo champion: {exc}",
             ) from exc
+
+    @fastapi_app.post("/feedback", response_model=FeedbackResponse, dependencies=[Depends(verify_api_key)])
+    def submit_feedback(
+        payload: FeedbackInput,
+        background_tasks: BackgroundTasks,
+    ) -> FeedbackResponse:
+        """Registra resolución humana del analista SOC (Human-in-the-Loop) en JSONL y opcionalmente n8n."""
+        now_iso = datetime.now(UTC).isoformat()
+        record: dict[str, Any] = {
+            "timestamp_utc": now_iso,
+            "event_type": "SOC_HUMAN_FEEDBACK",
+            "transaction_id": payload.transaction_id,
+            "fraud_probability": round(float(payload.fraud_probability), 6),
+            "fraud_probability_pct": round(float(payload.fraud_probability) * 100.0, 2),
+            "decision_band": payload.decision_band,
+            "model_version": payload.model_version,
+            "human_label": payload.human_label,
+            "human_is_fraud": 1 if payload.human_label == "FRAUDE_CONFIRMADO" else 0,
+            "analyst_name": payload.analyst_name.strip() or "Analista SOC",
+            "comment": payload.comment.strip(),
+        }
+
+        mon_dir = cfg.resolve_path(cfg.config.monitoring.report_dir)
+        mon_dir.mkdir(parents=True, exist_ok=True)
+        feedback_file = mon_dir / "human_feedback.jsonl"
+        with feedback_file.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+        fb_webhook = cfg.env.n8n_feedback_webhook_url.strip()
+        forwarded = False
+        if fb_webhook:
+            background_tasks.add_task(
+                send_soc_alert_safe,
+                fb_webhook,
+                record,
+                cfg.env.n8n_webhook_timeout_seconds,
+            )
+            forwarded = True
+
+        logger.info(
+            "Feedback humano SOC registrado: tx_id=%s, label=%s, forwarded_n8n=%s",
+            payload.transaction_id,
+            payload.human_label,
+            forwarded,
+        )
+        return FeedbackResponse(
+            status="recorded",
+            timestamp_utc=now_iso,
+            transaction_id=payload.transaction_id,
+            human_label=payload.human_label,
+            stored_locally=True,
+            forwarded_to_n8n=forwarded,
+        )
+
+    @fastapi_app.get("/feedback/recent", dependencies=[Depends(verify_api_key)])
+    def recent_feedback(limit: int = 20) -> dict[str, Any]:
+        """Devuelve los últimos registros de feedback humano SOC para auditoría en el Dashboard."""
+        mon_dir = cfg.resolve_path(cfg.config.monitoring.report_dir)
+        feedback_file = mon_dir / "human_feedback.jsonl"
+        if not feedback_file.exists():
+            return {"count": 0, "items": []}
+        lines = feedback_file.read_text(encoding="utf-8").splitlines()
+        items = [json.loads(line) for line in lines[-max(1, min(limit, 200)) :] if line.strip()]
+        items.reverse()
+        return {"count": len(items), "items": items}
 
     return fastapi_app
 

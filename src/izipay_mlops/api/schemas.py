@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -92,3 +92,26 @@ class ReloadResponse(BaseModel):
     status: str
     model_version: str
     source: str
+
+
+class FeedbackInput(BaseModel):
+    """Decisión humana del analista SOC (Human-in-the-Loop) sobre una transacción evaluada."""
+
+    transaction_id: int | None = Field(default=None, description="ID de la transacción revisada")
+    fraud_probability: float = Field(..., ge=0.0, le=1.0, description="Probabilidad estimada por el modelo")
+    decision_band: str = Field(..., description="Banda operativa asignada por el modelo")
+    model_version: str = Field(..., description="Versión del modelo que generó la predicción")
+    human_label: Literal["FRAUDE_CONFIRMADO", "FALSO_POSITIVO"] = Field(
+        ..., description="Resolución humana del analista SOC"
+    )
+    analyst_name: str = Field(default="Analista SOC", max_length=100)
+    comment: str = Field(default="", max_length=500)
+
+
+class FeedbackResponse(BaseModel):
+    status: str
+    timestamp_utc: str
+    transaction_id: int | None
+    human_label: str
+    stored_locally: bool
+    forwarded_to_n8n: bool

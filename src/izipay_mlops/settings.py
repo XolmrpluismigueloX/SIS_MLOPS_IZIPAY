@@ -172,6 +172,10 @@ class EnvSettings(BaseSettings):
         default="",
         alias="N8N_SOC_ALERT_WEBHOOK_URL",
     )
+    n8n_feedback_webhook_url: str = Field(
+        default="",
+        alias="N8N_FEEDBACK_WEBHOOK_URL",
+    )
     soc_alert_bands: str = Field(
         default="RECHAZO_PREVENTIVO_SOC",
         alias="SOC_ALERT_BANDS",

@@ -508,59 +508,138 @@ with tab_soc:
             with httpx.Client(timeout=15.0) as client:
                 resp = client.post(f"{api_url.rstrip('/')}/predict", json=payload, headers=headers)
                 resp.raise_for_status()
-            pred = resp.json()["predictions"][0]
-            prob = float(pred["fraud_probability"])
-            band = str(pred["decision_band"])
-
-            r1, r2 = st.columns([1, 1.4])
-            with r1:
-                fig_gauge = go.Figure(
-                    go.Indicator(
-                        mode="gauge+number",
-                        value=round(prob * 100, 2),
-                        number={"suffix": "%"},
-                        title={"text": f"Probabilidad de Fraude<br><b>{band}</b>"},
-                        gauge={
-                            "axis": {"range": [0, 100]},
-                            "bar": {"color": _band_color(band)},
-                            "steps": [
-                                {"range": [0, 35], "color": "#d8f3dc"},
-                                {"range": [35, 72], "color": "#fff3b0"},
-                                {"range": [72, 100], "color": "#ffccd5"},
-                            ],
-                            "threshold": {"line": {"color": "black", "width": 3}, "value": 72},
-                        },
-                    )
-                )
-                fig_gauge.update_layout(height=320)
-                st.plotly_chart(fig_gauge, use_container_width=True)
-                st.info(
-                    f"**Modelo:** `{pred['model_version']}` | "
-                    f"**Requiere 2FA/OTP:** `{pred['requires_2fa_otp']}` | "
-                    f"**Regla Ticket > $200:** `{pred['high_ticket_2fa_rule']}`"
-                )
-
-            with r2:
-                reasons = pred.get("top_shap_reasons", [])
-                if reasons:
-                    r_df = pd.DataFrame(reasons).iloc[::-1]
-                    fig_r = px.bar(
-                        r_df,
-                        x="shap_value",
-                        y="feature",
-                        orientation="h",
-                        color="direction",
-                        color_discrete_map={
-                            "increases_fraud_risk": "#e76f51",
-                            "decreases_fraud_risk": "#2a9d8f",
-                        },
-                        hover_data=["feature_value"],
-                        title="Top-5 Motivos Explicables SHAP para esta Transacción",
-                    )
-                    fig_r.update_layout(height=360)
-                    st.plotly_chart(fig_r, use_container_width=True)
+            st.session_state["last_soc_prediction"] = resp.json()["predictions"][0]
         except Exception as exc:
             st.error(
                 f"No se pudo conectar con `{api_url.rstrip('/')}/predict`: {exc}. "
                 "Verifica que el servicio `api` esté levantado."
             )
+
+    pred = st.session_state.get("last_soc_prediction")
+    if pred is not None:
+        prob = float(pred["fraud_probability"])
+        band = str(pred["decision_band"])
+
+        r1, r2 = st.columns([1, 1.4])
+        with r1:
+            fig_gauge = go.Figure(
+                go.Indicator(
+                    mode="gauge+number",
+                    value=round(prob * 100, 2),
+                    number={"suffix": "%"},
+                    title={"text": f"Probabilidad de Fraude<br><b>{band}</b>"},
+                    gauge={
+                        "axis": {"range": [0, 100]},
+                        "bar": {"color": _band_color(band)},
+                        "steps": [
+                            {"range": [0, 35], "color": "#d8f3dc"},
+                            {"range": [35, 72], "color": "#fff3b0"},
+                            {"range": [72, 100], "color": "#ffccd5"},
+                        ],
+                        "threshold": {"line": {"color": "black", "width": 3}, "value": 72},
+                    },
+                )
+            )
+            fig_gauge.update_layout(height=320)
+            st.plotly_chart(fig_gauge, use_container_width=True)
+            st.info(
+                f"**Modelo:** `{pred['model_version']}` | "
+                f"**Requiere 2FA/OTP:** `{pred['requires_2fa_otp']}` | "
+                f"**Regla Ticket > $200:** `{pred['high_ticket_2fa_rule']}`"
+            )
+
+        with r2:
+            reasons = pred.get("top_shap_reasons", [])
+            if reasons:
+                r_df = pd.DataFrame(reasons).iloc[::-1]
+                fig_r = px.bar(
+                    r_df,
+                    x="shap_value",
+                    y="feature",
+                    orientation="h",
+                    color="direction",
+                    color_discrete_map={
+                        "increases_fraud_risk": "#e76f51",
+                        "decreases_fraud_risk": "#2a9d8f",
+                    },
+                    hover_data=["feature_value"],
+                    title="Top-5 Motivos Explicables SHAP para esta Transacción",
+                )
+                fig_r.update_layout(height=360)
+                st.plotly_chart(fig_r, use_container_width=True)
+
+        # Panel Human-in-the-Loop (Feedback Humano SOC)
+        st.divider()
+        st.subheader("👩‍💻 Supervisión Humana SOC (Human-in-the-Loop · D.S. N° 115-2025-PCM)")
+        st.caption(
+            "Registre la resolución del analista para auditoría de gobernanza y futura realimentación del modelo."
+        )
+        fb_c1, fb_c2 = st.columns([1, 2])
+        analyst_name = fb_c1.text_input("Analista SOC", value="Analista SOC", key="hitl_analyst")
+        analyst_comment = fb_c2.text_input(
+            "Observación (opcional)",
+            placeholder="Ej. Cliente confirmó consumo por llamada / Tarjeta reportada",
+            key="hitl_comment",
+        )
+
+        btn_c1, btn_c2, _ = st.columns([1.2, 1.3, 2.5])
+        chosen_label: str | None = None
+        if btn_c1.button("🚨 Confirmar Fraude", type="primary", use_container_width=True):
+            chosen_label = "FRAUDE_CONFIRMADO"
+        if btn_c2.button("✅ Marcar Falso Positivo", use_container_width=True):
+            chosen_label = "FALSO_POSITIVO"
+
+        if chosen_label is not None:
+            fb_payload = {
+                "transaction_id": pred.get("transaction_id"),
+                "fraud_probability": prob,
+                "decision_band": band,
+                "model_version": pred.get("model_version", "unknown"),
+                "human_label": chosen_label,
+                "analyst_name": analyst_name,
+                "comment": analyst_comment,
+            }
+            headers = {"X-API-Key": api_key} if api_key.strip() else {}
+            try:
+                with httpx.Client(timeout=10.0) as client:
+                    fb_resp = client.post(
+                        f"{api_url.rstrip('/')}/feedback",
+                        json=fb_payload,
+                        headers=headers,
+                    )
+                    fb_resp.raise_for_status()
+                fb_data = fb_resp.json()
+                n8n_msg = " y enviado a n8n/Sheets" if fb_data.get("forwarded_to_n8n") else ""
+                st.success(
+                    f"Feedback registrado: **{chosen_label}** para TX `{pred.get('transaction_id')}` "
+                    f"(guardado en `human_feedback.jsonl`{n8n_msg})."
+                )
+            except Exception as exc:
+                st.error(f"No se pudo registrar el feedback en `/feedback`: {exc}")
+
+    # Historial reciente de decisiones humanas SOC
+    st.divider()
+    st.subheader("📋 Historial Reciente de Decisiones Humanas SOC")
+    headers_hist = {"X-API-Key": api_key} if api_key.strip() else {}
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            h_resp = client.get(f"{api_url.rstrip('/')}/feedback/recent?limit=15", headers=headers_hist)
+            if h_resp.status_code == 200:
+                items = h_resp.json().get("items", [])
+                if items:
+                    hist_df = pd.DataFrame(items)[
+                        [
+                            "timestamp_utc",
+                            "transaction_id",
+                            "fraud_probability_pct",
+                            "decision_band",
+                            "human_label",
+                            "analyst_name",
+                            "comment",
+                        ]
+                    ]
+                    st.dataframe(hist_df, use_container_width=True, hide_index=True)
+                else:
+                    st.info("Aún no hay resoluciones humanas registradas. Evalúe una transacción y pulse un botón arriba.")
+    except Exception:
+        st.caption("Historial en vivo disponible cuando `izipay-mlops-api` está accesible.")
