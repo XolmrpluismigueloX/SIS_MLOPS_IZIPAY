@@ -13,7 +13,7 @@ import math
 import os
 import shutil
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -193,7 +193,7 @@ def main() -> None:
 
         elapsed_s = round(time.perf_counter() - t0, 2)
         report = {
-            "timestamp_utc": datetime.now(UTC).isoformat(),
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),  # noqa: UP017
             "engine": f"Apache Spark {spark.version} (PySpark)",
             "bronze_source": f"s3://{bucket}/{bronze_key}",
             "bronze_rows": int(bronze_rows),
